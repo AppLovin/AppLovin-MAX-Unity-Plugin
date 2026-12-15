@@ -30,6 +30,7 @@ namespace AppLovinMax.Scripts.IntegrationManager.Editor
     public static class AppLovinPackageManager
     {
         private const string AppLovinMediationAmazonAdapterDependenciesPath = "Amazon/Scripts/Mediations/AppLovinMediation/Editor/Dependencies.xml";
+        private const string SdkSwiftPackageUrl = "https://github.com/AppLovin/AppLovin-MAX-Swift-Package.git";
 
         private static readonly IPackageManagerClient _upmPackageManager = new AppLovinUpmPackageManager();
         private static readonly IPackageManagerClient _assetsPackageManager = new AppLovinAssetsPackageManager();
@@ -339,10 +340,14 @@ namespace AppLovinMax.Scripts.IntegrationManager.Editor
             //  <androidPackages>
             //      <androidPackage spec="com.applovin.mediation:network_name-adapter:1.2.3.4" />
             //  </androidPackages>
-            //  <iosPods>
-            //      <iosPod name="AppLovinMediationNetworkNameAdapter" version="2.3.4.5" />
-            //  </iosPods>
+            //  <remoteSwiftPackage url="https://github.com/AppLovin/AppLovin-MAX-Swift-Package-NetworkName.git" version="2030405" adapterVersion="2.3.4.5">
+            //      <swiftPackage name="AppLovinMediationNetworkNameAdapter" target="All" />
+            //  </remoteSwiftPackage>
             // </dependencies>
+            //
+            // iOS adapters are Swift packages only. The package version is a converted form of the adapter version, so the
+            // adapter version comes from `adapterVersion`. Dependencies files from older plugin versions have an
+            // <iosPod name="AppLovin..." version="2.3.4.5" /> instead, which is still read.
             string androidVersion = null;
             string iosVersion = null;
             var dependenciesElement = dependency.Element("dependencies");
@@ -365,8 +370,19 @@ namespace AppLovinMax.Scripts.IntegrationManager.Editor
                     }
                 }
 
+                var appLovinSwiftPackage = dependenciesElement.Elements("remoteSwiftPackage").FirstOrDefault(element =>
+                {
+                    var url = element.Attribute("url");
+                    return url != null && url.Value.StartsWith("https://github.com/AppLovin/");
+                });
+                var adapterVersionAttribute = appLovinSwiftPackage != null ? appLovinSwiftPackage.Attribute("adapterVersion") : null;
+                if (adapterVersionAttribute != null)
+                {
+                    iosVersion = adapterVersionAttribute.Value;
+                }
+
                 var iosPods = dependenciesElement.Element("iosPods");
-                if (iosPods != null)
+                if (iosVersion == null && iosPods != null)
                 {
                     var adapterPod = iosPods.Descendants().FirstOrDefault(element => element.Name.LocalName.Equals("iosPod")
                                                                                      && element.FirstAttribute.Name.LocalName.Equals("name")
@@ -375,6 +391,15 @@ namespace AppLovinMax.Scripts.IntegrationManager.Editor
                     {
                         iosVersion = adapterPod.Attributes().First(attribute => attribute.Name.LocalName.Equals("version")).Value;
                     }
+                }
+
+                // The MAX SDK's own package (AppLovin-MAX-Swift-Package) is versioned with the SDK version itself. Adapter
+                // packages (AppLovin-MAX-Swift-Package-<Network>) use a converted version, so they never fall back to it.
+                var isSdkPackage = appLovinSwiftPackage != null && appLovinSwiftPackage.Attribute("url").Value.Equals(SdkSwiftPackageUrl);
+                var packageVersionAttribute = isSdkPackage ? appLovinSwiftPackage.Attribute("version") : null;
+                if (iosVersion == null && packageVersionAttribute != null)
+                {
+                    iosVersion = packageVersionAttribute.Value;
                 }
             }
 
